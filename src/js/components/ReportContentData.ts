@@ -6,15 +6,13 @@ import Util from "../utilities/Util";
 import Component from "./Component";
 
 interface ResourceType {
-	rowLabel: string;
 	urlPrefix: string;
-	ageLabel: string;
 }
 
 const RESOURCE_TYPES: ResourceType[] = [
-  { rowLabel: "Reported Comment", urlPrefix: "/comments/", ageLabel: "Comment Age" },
-  { rowLabel: "Reported Blip", urlPrefix: "/blips/", ageLabel: "Blip Age" },
-  { rowLabel: "Reported Forum Post", urlPrefix: "/forum_posts/", ageLabel: "Forum Post Age" },
+  { urlPrefix: "/comments/" },
+  { urlPrefix: "/blips/" },
+  { urlPrefix: "/forum_posts/" },
 ];
 
 type CommentJson = {
@@ -56,13 +54,14 @@ const commentKeys = [
 ];
 
 export default class ReportContentData extends Component {
-  private static readonly tableSelector = "body.c-tickets.a-show.resp > div#page > div#c-tickets > div#a-show > div.section > table";
+  /** The header line of the reported content ("Comment #1 on post #2 by user, 3 days ago"). */
+  private static readonly headerSelector = "#c-tickets .ticket-display-content-header";
 
   public constructor() {
     super({
       constraint: PageDefinition.tickets.view,
       waitForDOM: RESOURCE_TYPES
-        .map((r) => `${ReportContentData.tableSelector} tr td:nth-child(2) a:first-child[href^="${r.urlPrefix}"]`)
+        .map((r) => `${ReportContentData.headerSelector} a[href^="${r.urlPrefix}"]`)
         .join(", "),
     });
   }
@@ -74,19 +73,24 @@ export default class ReportContentData extends Component {
 
   protected async create(): Promise<void> {
     this.initSettingsMenu();
-    const found = ReportContentData.findReportedRow();
-    if (!found) return;
-    const { row, type } = found;
+    const header = document.querySelector<HTMLElement>(ReportContentData.headerSelector);
+    if (!header) return;
 
-    const link = row.children[1].querySelector<HTMLAnchorElement>(`a[href^="${type.urlPrefix}"]`);
+    let link: HTMLAnchorElement | null = null;
+    for (const type of RESOURCE_TYPES) {
+      link = header.querySelector<HTMLAnchorElement>(`a[href^="${type.urlPrefix}"]`);
+      if (link) break;
+    }
     if (!link) return;
 
-    const ageRow = ReportContentData.findAgeRow(type);
-    if (!ageRow) return;
-
-    const valueCell = ageRow.children[1] as HTMLElement;
     const info = html`<a class="reported-content-age-loading"><span>.</span><span>.</span><span>.</span></a>` as HTMLAnchorElement;
-    valueCell.appendChild(info);
+    const age = header.querySelector<HTMLElement>(".ticket-display-age");
+    if (age) {
+      age.insertAdjacentText("afterend", " ");
+      age.nextSibling?.after(info);
+    } else {
+      header.append(" ", info);
+    }
 
     // TODO: Replace w/ ZestyAPI when it gets generic resource fetching.
     const response = await fetch(new URL(link.href).pathname + ".json");
@@ -102,12 +106,12 @@ export default class ReportContentData extends Component {
     }).addContent(
       $(`<table>${commentKeys.map(e => `<tr><th scope="row"><b>${e}</b></th><td>${data[e]}</td></tr>`).join("\n")}</table>`)
     );
-    info.title = "Info";
-    (valueCell.children[0] as HTMLElement).title += `\nActionable from ${created} - ${Util.Time.advanceDate(created, {})})`;
+    // Kept off the `time` element; TimeKeeper swaps that element's title & text.
+    info.title = `Info\nActionable from ${created} - ${Util.Time.advanceDate(created, {})}`;
 
     if (!this.Settings.loadMessage) return;
     try {
-      this.drawMessage(data);
+      await this.drawMessage(data, header);
     } catch(error) {
       ErrorHandler.write(`${error}`);
     }
@@ -128,57 +132,22 @@ export default class ReportContentData extends Component {
     };
   }
 
-  private async drawMessage(data: CommentJson) {
-    // Display comment
-    const table = document.querySelector<HTMLTableElement>(ReportContentData.tableSelector);
-    if (!table) return;
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    const tableContainer = table.parentElement! as HTMLDivElement;
-    let replacer: (e: HTMLDivElement) => void;
-    if (tableContainer.firstElementChild === table) {
-      replacer = e => tableContainer.insertAdjacentElement("afterbegin", e);
-    } else if (tableContainer.lastElementChild !== table) {
-      const index = Array.from(tableContainer.children).indexOf(table);
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      replacer = e => tableContainer.children.item(index)!.insertAdjacentElement("beforebegin", e);
-    } else {
-      replacer = e => tableContainer.appendChild(e);
-    }
-    table.remove();
-    const commentBox = html`<div id="future-comment-container" class="reported-content-age-loading">
+  private async drawMessage(data: CommentJson, header: HTMLElement) {
+    // The ticket page renders the reported message itself when the viewer may see it; only fill in when it didn't.
+    const container = header.parentElement;
+    if (!container || container.querySelector(".ticket-display-content-body") || !data.body) return;
+
+    const commentBox = html`<div class="ticket-display-section ticket-display-content-body dtext-container reported-content-age-loading">
         <span>.</span><span>.</span><span>.</span>
-      </div>` as HTMLDivElement,
-      flexBox = html`<div class="table-comment-wrapper" style="display: flex; flex-flow: row wrap; justify-content: start;">
-        ${table}
-        ${commentBox}
       </div>` as HTMLDivElement;
-    replacer(flexBox);
+    header.insertAdjacentElement("afterend", commentBox);
 
     const dText = await (await fetch(`/dtext_preview.json?body=${encodeURIComponent(data.body)}&allow_color="false"`, { method: "POST", "body": JSON.stringify({ "body": data.body, "allow_color": "false" }), headers: Util.Network.simpleAuthHeaders })).json();
-    flexBox.removeChild(commentBox);
-    if (dText["html"]) flexBox.appendChild(html`<div style="background-color: rgba(0,0,0,0.1); border-radius: 1rem; padding: 1rem;"><b>Message:</b><br />${dText["html"]}</div>`);
-  }
-
-  private static findReportedRow(): { row: HTMLTableRowElement; type: ResourceType } | null {
-    const table = document.querySelector(ReportContentData.tableSelector);
-    if (!table) return null;
-    const rows = table.childElementCount === 1 ? table.children[0].children : table.children;
-    for (const row of rows) {
-      const labelText = (row.children[0] as HTMLElement).innerText;
-      const type = RESOURCE_TYPES.find((t) => t.rowLabel === labelText);
-      if (type) return { row: row as HTMLTableRowElement, type };
+    if (!dText["html"]) {
+      commentBox.remove();
+      return;
     }
-    return null;
-  }
-
-  private static findAgeRow(type: ResourceType): HTMLTableRowElement | null {
-    const table = document.querySelector(ReportContentData.tableSelector);
-    if (!table) return null;
-    const rows = table.childElementCount === 1 ? table.children[0].children : table.children;
-    for (const row of rows) {
-      const labelText = (row.children[0] as HTMLElement).innerText;
-      if (type.ageLabel === labelText) return row as HTMLTableRowElement;
-    }
-    return null;
+    commentBox.classList.remove("reported-content-age-loading");
+    commentBox.innerHTML = dText["html"];
   }
 }
