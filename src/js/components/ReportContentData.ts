@@ -108,13 +108,6 @@ export default class ReportContentData extends Component {
     );
     // Kept off the `time` element; TimeKeeper swaps that element's title & text.
     info.title = `Info\nActionable from ${created} - ${Util.Time.advanceDate(created, {})}`;
-
-    if (!this.Settings.loadMessage) return;
-    try {
-      await this.drawMessage(data, header);
-    } catch(error) {
-      ErrorHandler.write(`${error}`);
-    }
   }
 
   private initSettingsMenu() {
@@ -130,24 +123,5 @@ export default class ReportContentData extends Component {
         this.Settings.loadMessage = e.get("setting-loadMessage") === "true";
       },
     };
-  }
-
-  private async drawMessage(data: CommentJson, header: HTMLElement) {
-    // The ticket page renders the reported message itself when the viewer may see it; only fill in when it didn't.
-    const container = header.parentElement;
-    if (!container || container.querySelector(".ticket-display-content-body") || !data.body) return;
-
-    const commentBox = html`<div class="ticket-display-section ticket-display-content-body dtext-container reported-content-age-loading">
-        <span>.</span><span>.</span><span>.</span>
-      </div>` as HTMLDivElement;
-    header.insertAdjacentElement("afterend", commentBox);
-
-    const dText = await (await fetch(`/dtext_preview.json?body=${encodeURIComponent(data.body)}&allow_color="false"`, { method: "POST", "body": JSON.stringify({ "body": data.body, "allow_color": "false" }), headers: Util.Network.simpleAuthHeaders })).json();
-    if (!dText["html"]) {
-      commentBox.remove();
-      return;
-    }
-    commentBox.classList.remove("reported-content-age-loading");
-    commentBox.innerHTML = dText["html"];
   }
 }

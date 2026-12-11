@@ -2,7 +2,7 @@
     "name": "modfloof",
     "displayName": "reFloof Mod Tools",
     "namespace": "modfloof.floofgens.net",
-    "version": "6.10.0",
+    "version": "6.10.0-floof2",
     "description": "Moderation toolkit for floofgens.net, a fork of RE621 Mod Tools",
     "author": "bitWolfy",
     "contributors": [
