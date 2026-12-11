@@ -75,10 +75,10 @@ export default class TicketReasons extends Component {
     const target = document.querySelector<HTMLTextAreaElement>("textarea[name='ticket[response]']");
     if (!target) return Promise.resolve();
 
-    // Lift the reporter name out of the ticket info table for `%reporterName%` substitution.
-    const rows = Array.from(document.querySelectorAll<HTMLElement>("#c-tickets .section tr"));
-    const req = rows.find((e) => e.innerText.includes("Requested by"));
-    this.reporterName = req?.querySelector<HTMLElement>("td a")?.innerText ?? "";
+    // Lift the reporter name for `%reporterName%` substitution: the first "<user> reported <time>" block.
+    // Scoped to the first block so a ticket w/o a creator link doesn't pick up the responder's name.
+    const creator = document.querySelector<HTMLElement>("#c-tickets .ticket-display-report-creator");
+    this.reporterName = creator?.querySelector<HTMLElement>("a[href^='/users/']")?.innerText.trim() ?? "";
 
     const scopedInsertMode = () => this.Settings.insertMode;
     this.builder = new TemplateBuilder({
